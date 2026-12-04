@@ -45,7 +45,10 @@ python3 site/build.py "${args[@]}" >&2
 rm -rf build
 git config core.fileMode false
 git config core.autocrlf false
-git submodule foreach --quiet --recursive 'git config core.fileMode false; git config core.autocrlf false' >&2
+# the submodules as plain folders: the build reads their files only (platform/third_party.mk checks pins of a shared
+# checkout, not of these), and their histories are most of the size
+find third_party -mindepth 2 -maxdepth 2 -name .git -exec rm -rf {} +
+rm -rf .git/modules
 if [ -n "$(git status --porcelain --ignore-submodules=all)" ]; then
 	echo "package-core: the tree isn't clean after the build:" >&2
 	git status --short >&2

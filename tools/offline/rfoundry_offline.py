@@ -94,6 +94,10 @@ class Layout:
 			raise SystemExit("rfoundry_offline: %s is not a source tree (no Makefile)" % self.src)
 		self.toolchains = self.find_toolchains()
 		self.env = self.build_env()
+		# by full path: on Windows a child is looked up on this process's PATH, not the one given to it, and another
+		# make there (a native one) can't run the Makefile's long shell lines
+		self.make = shutil.which("make", path=self.env["PATH"]) or "make"
+		self.git = shutil.which("git", path=self.env["PATH"]) or "git"
 
 	def pinned(self, platform):
 		"""platform/<platform>/platform.toml [toolchain] version: the compiler this source wants"""
@@ -216,7 +220,7 @@ class Builds:
 	# what the source is
 	def git(self, *a):
 		try:
-			return subprocess.run(["git", "-C", self.lay.src, *a], capture_output=True, text=True, env=self.lay.env,
+			return subprocess.run([self.lay.git, "-C", self.lay.src, *a], capture_output=True, text=True, env=self.lay.env,
 					      check=True).stdout.strip()
 		except (OSError, subprocess.CalledProcessError):
 			return ""
@@ -359,8 +363,7 @@ class Builds:
 		return bool(self.order)
 
 	def make_cmd(self, board, extra):
-		make = "make" + EXE if WIN else "make"
-		return [make, "-C", self.lay.src, "--no-print-directory", "BOARD=" + board] + extra
+		return [self.lay.make, "-C", self.lay.src, "--no-print-directory", "BOARD=" + board] + extra
 
 	def worker(self):
 		while True:
@@ -785,8 +788,8 @@ def main(argv=None):
 	args = ap.parse_args(argv)
 	srv = make_server(args)
 	port = srv.server_port
-	log("RadioFoundry offline: http://localhost:%d/  (site %s, source %s, compilers: %s)"
-	    % (port, srv.lay.site, srv.lay.src, ", ".join("%s %s" % kv for kv in sorted(srv.lay.toolchains.items())) or "Makefile's own"))
+	log("RadioFoundry offline: http://localhost:%d/  (site %s, source %s, make %s, compilers: %s)"
+	    % (port, srv.lay.site, srv.lay.src, srv.lay.make, ", ".join("%s %s" % kv for kv in sorted(srv.lay.toolchains.items())) or "Makefile's own"))
 	if args.port_file:
 		with open(args.port_file, "w", encoding="ascii") as f:
 			f.write(str(port))

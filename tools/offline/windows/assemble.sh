@@ -44,6 +44,8 @@ rm -rf "$P"/Lib/test "$P"/Lib/idlelib "$P"/Lib/tkinter "$P"/Lib/turtledemo "$P"/
 	"$P"/Lib/site-packages/pip* "$P"/Scripts
 find "$P" -name __pycache__ -type d -prune -exec rm -rf {} +
 cp "$P/python.exe" "$P/python3.exe"
+mkdir -p "$P/Lib/site-packages"
+cp "$HERE/sitecustomize.py" "$P/Lib/site-packages/sitecustomize.py"
 
 echo "== MinGit"
 curl -fsSL --retry 3 -o mingit.zip "$MINGIT_URL"

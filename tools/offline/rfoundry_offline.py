@@ -151,6 +151,8 @@ class Layout:
 			env["CSKY_GCC_DIR" if key == "csky" else "ARM_GCC_DIR"] = slash(b) + "/"
 		env["PATH"] = os.pathsep.join(paths + [env.get("PATH", "")])
 		env["PYTHONUTF8"] = "1"
+		if WIN:
+			env["RFOUNDRY_POSIX_PY"] = "1"	# the bundle's sitecustomize.py: "/" paths and "\n" lines for MSYS2's make
 		return env
 
 	def save_state(self):

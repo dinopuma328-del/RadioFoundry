@@ -524,6 +524,9 @@ class Updater:
 				self.unpack(z, dest)
 			c = lat["core"]
 			dest = os.path.join(self.lay.root, "core", c.get("id") or c["version"])
+			if os.path.normcase(os.path.abspath(dest)) == os.path.normcase(os.path.abspath(self.lay.core_dir)):
+				# the folder in use can't be replaced (Windows keeps its files open): the new one goes next to it
+				dest += "-" + time.strftime("%Y%m%d%H%M%S")
 			if c["version"] != self.lay.info.get("version") or c.get("commit") != self.lay.info.get("commit"):
 				self.job["state"] = "downloading"
 				z = self.download(c["file"], c["sha256"], c["size"], dl, c["version"])

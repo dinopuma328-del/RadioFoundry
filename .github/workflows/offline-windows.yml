@@ -226,6 +226,12 @@ jobs:
           $B/toolchains/csky-elf-*/bin/csky-elf-gcc.exe -mcpu=ck803s -O2 -c t.c -o t-csky.o
           $B/toolchains/arm-none-eabi-*/bin/arm-none-eabi-gcc.exe -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -O2 -c t.c -o t-arm.o
           ls -l t-*.o
+          CS=$(ls -d $B/toolchains/csky-elf-*)
+          echo "-- multilibs: Windows driver, then the Linux one it was configured from"
+          "$CS/bin/csky-elf-gcc.exe" -print-multi-lib | tr -d '\r' | tee ml-win.txt
+          cat "$CS/multilib-linux.txt"
+          diff ml-win.txt "$CS/multilib-linux.txt"
+          [ "$("$CS/bin/csky-elf-gcc.exe" -mcpu=ck803s -print-multi-directory | tr -d '\r')" != . ] || [ "$(cat "$CS/multilib-linux.txt")" = ".;" ]
           echo "-- what the C-SKY driver runs, and the attributes it writes"
           $B/toolchains/csky-elf-*/bin/csky-elf-gcc.exe -v -mcpu=ck803s -O2 -c t.c -o t-csky.o 2>&1 | grep -E "as(.exe)?\"? |cc1" || true
           $B/toolchains/csky-elf-*/bin/csky-elf-readelf.exe -A t-csky.o

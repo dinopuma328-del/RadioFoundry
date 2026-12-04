@@ -52,11 +52,23 @@ make -j"$J" > make.log 2>&1 || { tail -60 make.log; exit 1; }
 make install-strip > /dev/null
 
 echo "== gcc $GV for $HOST"
+# configured as the Linux compiler was (its gcc -v "Configured with"), whatever made it: the multilib layout and the
+# defaults must match the target libraries copied from it below (the platform's image has a ck803 multilib)
+CONF=$("$LTC/bin/csky-elf-gcc" -v 2>&1 | sed -n 's/^Configured with: //p')
+[ -n "$CONF" ] || { echo "build-csky-win: no 'Configured with' from $LTC" >&2; exit 1; }
+eval "set -- $CONF"
+shift	# its configure script
+ARGS=()
+for a in "$@"; do
+	case $a in
+	--prefix=*|--build=*|--host=*|--with-sysroot=*|--with-build-sysroot=*|--with-native-system-header-dir=*|--with-gmp*|--with-mpfr*|--with-mpc*|--with-isl*|--with-system-zlib|--with-zstd*) ;;
+	*) ARGS+=("$a") ;;
+	esac
+done
+echo "configure: ${ARGS[*]}"
+"$LTC/bin/csky-elf-gcc" -print-multi-lib > "$W/multilib-linux.txt"
 rm -rf "$W/b-gcc" && mkdir -p "$W/b-gcc" && cd "$W/b-gcc"
-"$W/src/gcc-$GV/configure" --build=x86_64-linux-gnu --host=$HOST --target=csky-elf --prefix="$PREFIX" --enable-languages=c \
-	--with-cpu=ck803s --with-float=soft --disable-multilib \
-	--without-headers --with-newlib --disable-nls --disable-shared --disable-threads --disable-libssp \
-	--disable-libquadmath --disable-libgomp --disable-libatomic LDFLAGS="$STATIC" > configure.log
+"$W/src/gcc-$GV/configure" --build=x86_64-linux-gnu --host=$HOST --prefix="$PREFIX" "${ARGS[@]}" LDFLAGS="$STATIC" > configure.log
 make -j"$J" all-gcc > make.log 2>&1 || { tail -80 make.log; exit 1; }
 make install-strip-gcc > /dev/null
 
@@ -75,6 +87,8 @@ for f in "$PREFIX/bin/csky-elf-gcc.exe" "$PREFIX/libexec/gcc/csky-elf/$GV/cc1.ex
 		echo "build-csky-win: $f needs a DLL above" >&2; exit 1
 	fi
 done
+# the bundle job checks the Windows driver lists the same multilibs (it can run it, this job can't)
+cp "$W/multilib-linux.txt" "$PREFIX/multilib-linux.txt"
 du -sh "$PREFIX"
 cd "$W" && rm -f "$OUT" && zip -qr -9 "$OUT" "$NAME"
 ls -l "$OUT"

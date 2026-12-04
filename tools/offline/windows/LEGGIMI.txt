@@ -1,0 +1,33 @@
+RadioFoundry offline per Windows
+================================
+
+Tutto il sito RadioFoundry su questo PC, senza internet: build custom del firmware (compilate qui),
+installazione/flash, backup e ripristino, editor del codeplug, CPS, documentazione.
+
+AVVIO
+  Doppio clic su RadioFoundry.exe. Si apre una finestra con il sito (Edge o Chrome in modalita' app).
+  Chiudendo la finestra il server locale si ferma da solo dopo un minuto e mezzo.
+  Se Windows SmartScreen avvisa ("app non riconosciuta"): Ulteriori informazioni > Esegui comunque.
+
+AGGIORNARE
+  Pulsante "Offline" in basso a destra su ogni pagina > Controlla aggiornamenti > Scarica e installa,
+  poi chiudi e riapri l'app. E' l'unica cosa che usa internet, e solo quando la premi.
+  Canali: "Il mio fork (main)" oppure "Upstream (main ufficiale)".
+
+RADIO
+  DM-32, DB25-D, DM-1801 Pro, RT10 (C-SKY): cavo di programmazione, niente driver.
+  MD-380, MD-UV380/RT3S, MD-9600, DM-1701 (Arm): la prima volta serve il driver WinUSB:
+  apri tools\Zadig.exe con la radio in modalita' aggiornamento, scegli la radio e "Install Driver".
+
+CARTELLE
+  core\        versione installata (sorgenti, sito, server)
+  toolchains\  compilatori C-SKY e Arm
+  runtime\     Python, git e strumenti (make) usati per compilare
+  data\        impostazioni, build fatte (riusate se richiedi la stessa), log in data\server.log
+
+Non installa niente nel sistema: per disinstallare cancella la cartella.
+
+----------------------------------------------------------------------------------------------------
+RadioFoundry offline for Windows: the whole site on this PC, no internet needed. Double-click
+RadioFoundry.exe. The "Offline" button at the bottom right of every page has the update. Arm radios
+need the WinUSB driver once (tools\Zadig.exe). Nothing is installed: delete the folder to remove it.

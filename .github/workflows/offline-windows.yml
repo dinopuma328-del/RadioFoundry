@@ -1,0 +1,303 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+#
+# Fork only: the offline app for Windows (tools/offline/README.md): the whole site on the user's computer, with custom
+# builds compiled there. Publishes, per channel, the pre-release offline-<channel> with:
+#
+#   RadioFoundry-Offline-win64.zip         the whole app, to unzip and run (RadioFoundry.exe)
+#   core-<channel>-dev-<commit>.zip        source + site + server: what the app's update downloads for a new version
+#   csky-elf-<v>-win64.zip, arm-none-eabi-<v>-win64.zip   the compilers, downloaded by the update only when they change
+#   latest.json                            what the update reads
+#
+# The Windows C-SKY compiler is built here once per GCC version (build-csky-win.sh, cached); each run then only packages
+# the channel's current source and checks, on a Windows runner, that the app really compiles a C-SKY and an Arm radio.
+name: Offline app (Windows)
+
+run-name: offline ${{ inputs.channel || 'both' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Channel to build
+        type: choice
+        options: [both, fork, upstream]
+        default: both
+      force:
+        description: Build even when the published one is of the same commit
+        type: boolean
+        default: true
+  schedule:
+    - cron: "40 4 * * *"   # after the fork's daily sync with upstream
+  push:
+    branches: [feat/offline]
+    paths: [tools/offline/**, .github/workflows/offline-windows.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-windows
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      channels: ${{ steps.p.outputs.channels }}
+    steps:
+      - id: p
+        env:
+          WANT: ${{ inputs.channel || 'both' }}
+          FORCE: ${{ github.event_name != 'schedule' && (inputs.force || github.event_name == 'push') }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          out=""
+          for ch in fork upstream; do
+            [ "$WANT" = both ] || [ "$WANT" = "$ch" ] || continue
+            url=https://github.com/$REPO; [ $ch = upstream ] && url=https://github.com/RadioFoundry/RadioFoundry
+            head=$(git ls-remote "$url" refs/heads/main | cut -f1)
+            have=$(curl -fsSL "https://github.com/$REPO/releases/download/offline-$ch/latest.json" 2>/dev/null \
+              | python3 -c 'import json,sys; print(json.load(sys.stdin)["core"]["commit"])' 2>/dev/null || true)
+            echo "$ch: main $head, published ${have:-none}"
+            if [ "$FORCE" = true ] || [ "$head" != "$have" ]; then out="$out\"$ch\","; fi
+          done
+          echo "channels=[${out%,}]" >> "$GITHUB_OUTPUT"
+
+  csky-win:
+    needs: plan
+    if: needs.plan.outputs.channels != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - id: v
+        run: |
+          echo "gv=$(tools/platform_toolchain.sh hrc7000 version)" >> "$GITHUB_OUTPUT"
+          echo "image=$(tools/platform_toolchain.sh hrc7000 image)" >> "$GITHUB_OUTPUT"
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64 texinfo bison flex zip > /dev/null
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        id: cache
+        with:
+          path: out/csky-elf-${{ steps.v.outputs.gv }}-win64.zip
+          key: csky-win-${{ steps.v.outputs.gv }}-${{ hashFiles('tools/offline/windows/build-csky-win.sh', 'tools/build-csky-toolchain.sh') }}
+      - name: The Linux csky-elf toolchain (target libraries and the build->target compiler)
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          IMG: ${{ steps.v.outputs.image }}
+        run: |
+          set -eu
+          docker pull -q "$IMG"
+          c=$(docker create "$IMG" /none)
+          mkdir -p "$HOME/toolchains"
+          docker cp "$c:/opt/csky-elf" "$HOME/toolchains/"
+          docker rm "$c" > /dev/null
+      - name: csky-elf for Windows (Canadian cross)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: tools/offline/windows/build-csky-win.sh "$HOME/toolchains/csky-elf" "out/csky-elf-${{ steps.v.outputs.gv }}-win64.zip"
+      - name: The launcher, RadioFoundry.exe
+        run: |
+          set -eu
+          python3 -m pip install -q --break-system-packages pillow
+          python3 -c "from PIL import Image; Image.open('site/static/img/apple-touch-icon.png').convert('RGBA').save('out/rf.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+          printf '1 ICON "rf.ico"\n' > out/launcher.rc
+          (cd out && x86_64-w64-mingw32-windres launcher.rc -O coff -o launcher.res.o)
+          x86_64-w64-mingw32-gcc -Os -s -mwindows -municode -o out/RadioFoundry.exe tools/offline/windows/launcher.c out/launcher.res.o
+          ls -l out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        with:
+          name: csky-win
+          path: |
+            out/csky-elf-*-win64.zip
+            out/RadioFoundry.exe
+          compression-level: 0
+
+  arm-win:
+    needs: plan
+    if: needs.plan.outputs.channels != '[]'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - id: v
+        run: echo "ver=$(tools/platform_toolchain.sh stm32f4 version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830   # v4.3.0
+        id: cache
+        with:
+          path: out/arm-none-eabi-${{ steps.v.outputs.ver }}-win64.zip
+          key: arm-win-${{ steps.v.outputs.ver }}-${{ hashFiles('tools/offline/windows/arm-win.sh') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: tools/offline/windows/arm-win.sh "out/arm-none-eabi-${{ steps.v.outputs.ver }}-win64.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        with:
+          name: arm-win
+          path: out/arm-none-eabi-*-win64.zip
+          compression-level: 0
+
+  core:
+    needs: plan
+    if: needs.plan.outputs.channels != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.plan.outputs.channels) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Compilers where the Makefile looks (Linux)
+        run: |
+          set -eu
+          IMG=$(tools/platform_toolchain.sh hrc7000 image)
+          docker pull -q "$IMG"
+          c=$(docker create "$IMG" /none)
+          mkdir -p "$HOME/toolchains"
+          docker cp "$c:/opt/csky-elf" "$HOME/toolchains/"
+          docker rm "$c" > /dev/null
+          tools/install-arm-toolchain.sh
+          sudo apt-get install -y -qq zip > /dev/null
+      - name: Core (source, site with every radio's image, server)
+        env:
+          RFOUNDRY_FORK_URL: https://github.com/${{ github.repository }}
+        run: |
+          set -eu
+          python -m pip install -q -r site/requirements.txt
+          tools/offline/package-core.sh "${{ matrix.channel }}" out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        with:
+          name: core-${{ matrix.channel }}
+          path: out/core-*.zip
+          compression-level: 0
+
+  bundle:
+    needs: [plan, csky-win, arm-win, core]
+    runs-on: windows-2025
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.plan.outputs.channels) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0   # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        with:
+          pattern: "*-win"
+          path: in
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        with:
+          name: core-${{ matrix.channel }}
+          path: in
+      - name: Assemble
+        run: |
+          set -eu
+          ls -l in
+          tools/offline/windows/assemble.sh "${{ matrix.channel }}" in/core-*.zip in/csky-elf-*-win64.zip \
+            in/arm-none-eabi-*-win64.zip in/RadioFoundry.exe dist
+      - name: The bundle's own tools answer
+        run: |
+          set -eu
+          B=dist/RadioFoundry
+          export PATH="$PWD/$B/runtime/python:$PWD/$B/runtime/git/cmd:$PWD/$B/runtime/msys64/usr/bin:$PATH"
+          python3 --version; git --version; make --version | head -1
+          for cc in $B/toolchains/*/bin/*-gcc.exe; do "$cc" --version | head -1; done
+          printf 'int f(int x){return x*3;}\n' > t.c
+          $B/toolchains/csky-elf-*/bin/csky-elf-gcc.exe -mcpu=ck803s -O2 -c t.c -o t-csky.o
+          $B/toolchains/arm-none-eabi-*/bin/arm-none-eabi-gcc.exe -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -O2 -c t.c -o t-arm.o
+          ls -l t-*.o
+      - name: Real builds through the app's server (a C-SKY and an Arm radio)
+        run: |
+          set -eu
+          B=$(cygpath -w "$PWD/dist/RadioFoundry")
+          PY="dist/RadioFoundry/runtime/python/python.exe"
+          CORE=$(ls -d dist/RadioFoundry/core/*/)
+          RFOUNDRY_OFFLINE_NO_PREBUILT=1 "$PY" "$CORE/app/rfoundry_offline.py" --root "$B" --port 8417 > server.log 2>&1 &
+          for i in $(seq 60); do curl -fs http://127.0.0.1:8417/_offline/api/status > /dev/null && break; sleep 1; done
+          curl -fs http://127.0.0.1:8417/_offline/api/status; echo
+          curl -fs -o /dev/null http://127.0.0.1:8417/flash/
+          "$PY" "$CORE/app/smoke_test.py" --url http://127.0.0.1:8417 --core "$CORE" dm32 md380 || { cat server.log; exit 1; }
+          cat server.log
+      - name: Zips and latest.json
+        run: |
+          set -eu
+          CH=${{ matrix.channel }}
+          mkdir -p pub
+          rm -rf dist/RadioFoundry/data/builds dist/RadioFoundry/data/home
+          (cd dist && 7z a -tzip -mx=7 -bso0 ../pub/RadioFoundry-Offline-win64.zip RadioFoundry)
+          cp in/core-*.zip in/csky-elf-*-win64.zip in/arm-none-eabi-*-win64.zip pub/
+          python - pub "$CH" <<'PY'
+          import glob, hashlib, json, os, sys, zipfile
+          pub, ch = sys.argv[1:]
+          def ent(p):
+              return {"file": os.path.basename(p), "size": os.path.getsize(p), "sha256": hashlib.sha256(open(p, "rb").read()).hexdigest()}
+          core = glob.glob(os.path.join(pub, "core-*.zip"))[0]
+          info = json.loads(zipfile.ZipFile(core).read("core.json"))
+          tcs = []
+          for p in sorted(glob.glob(os.path.join(pub, "*-win64.zip"))):
+              if os.path.basename(p).startswith("RadioFoundry"):
+                  continue
+              tcs.append({"name": os.path.basename(p)[:-len("-win64.zip")], **ent(p)})
+          out = {"format": "rfoundry-offline/1", "channel": ch, "core": {**info, **ent(core)}, "toolchains": tcs,
+                 "app": ent(os.path.join(pub, "RadioFoundry-Offline-win64.zip"))}
+          json.dump(out, open(os.path.join(pub, "latest.json"), "w"), indent=1)
+          print(json.dumps(out, indent=1))
+          PY
+          ls -l pub
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
+        with:
+          name: offline-${{ matrix.channel }}
+          path: pub/*
+          compression-level: 0
+
+  publish:
+    needs: [plan, bundle]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.plan.outputs.channels) }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093   # v4.3.0
+        with:
+          name: offline-${{ matrix.channel }}
+          path: pub
+      - name: Pre-release offline-${{ matrix.channel }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CH: ${{ matrix.channel }}
+        run: |
+          set -eu
+          TAG=offline-$CH
+          V=$(python3 -c 'import json; d=json.load(open("pub/latest.json")); print(d["core"]["version"])')
+          NOTES="RadioFoundry offline for Windows, channel $CH ($V). Download RadioFoundry-Offline-win64.zip, unzip it and run RadioFoundry.exe (LEGGIMI.txt). The app's update button reads latest.json."
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --prerelease --title "Offline app for Windows ($CH)" --notes "$NOTES" --target "${{ github.sha }}"
+          else
+            gh release edit "$TAG" --notes "$NOTES"
+          fi
+          # the new files first, latest.json last: an update never reads a latest.json whose files aren't there yet
+          gh release upload "$TAG" --clobber pub/RadioFoundry-Offline-win64.zip pub/core-*.zip pub/csky-elf-*-win64.zip pub/arm-none-eabi-*-win64.zip
+          gh release upload "$TAG" --clobber pub/latest.json
+          keep=$(cd pub && ls)
+          gh release view "$TAG" --json assets --jq '.assets[].name' | while read -r a; do
+            echo "$keep" | grep -qxF "$a" || gh release delete-asset "$TAG" "$a" --yes
+          done
+          gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'

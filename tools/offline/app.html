@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- rfoundry offline: the app's own page (version, channel, update). Served by tools/offline/rfoundry_offline.py -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RadioFoundry offline</title>
+<style>
+:root{color-scheme:light dark;--bg:#fafafa;--fg:#1b1b1b;--muted:#666;--card:#fff;--line:#ddd;--acc:#1f6feb;--ok:#1a7f37;--bad:#cf222e}
+@media (prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--muted:#9a9a9a;--card:#1b1b1b;--line:#333;--acc:#4493f8;--ok:#3fb950;--bad:#f85149}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:720px;margin:0 auto;padding:32px 20px}
+h1{font-size:24px;margin:0 0 4px}
+.muted{color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin:18px 0}
+.card h2{font-size:16px;margin:0 0 10px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}
+dt{color:var(--muted)}
+dd{margin:0;font-family:ui-monospace,Consolas,monospace;word-break:break-all}
+button{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+label.ch{display:flex;gap:8px;align-items:flex-start;padding:8px 0;cursor:pointer}
+progress{width:100%;height:10px}
+#msg.ok{color:var(--ok)} #msg.bad{color:var(--bad)}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+<p><a href="/" data-t="back">← Back to the site</a></p>
+<h1>RadioFoundry offline</h1>
+<p class="muted" data-t="intro">The whole site on this computer: custom builds, flashing, backups and the codeplug editor work without internet. Only the update below goes online, and only when you ask.</p>
+
+<div class="card">
+	<h2 data-t="installed">Installed</h2>
+	<dl>
+		<dt data-t="version">Version</dt><dd id="ver">…</dd>
+		<dt data-t="commit">Commit</dt><dd id="commit">…</dd>
+		<dt data-t="compilers">Compilers</dt><dd id="tc">…</dd>
+	</dl>
+</div>
+
+<div class="card">
+	<h2 data-t="channel">Update channel</h2>
+	<label class="ch"><input type="radio" name="ch" value="fork"> <span><b data-t="fork">My fork (main)</b><br><span class="muted small" data-t="fork_help">The fork's main: upstream, updated every day, with the fork's own features.</span></span></label>
+	<label class="ch"><input type="radio" name="ch" value="upstream"> <span><b data-t="upstream">Upstream (official main)</b><br><span class="muted small" data-t="upstream_help">The project's own main, without the fork's additions.</span></span></label>
+</div>
+
+<div class="card">
+	<h2 data-t="update">Update</h2>
+	<div class="row">
+		<button id="check" data-t="check">Check for updates</button>
+		<button id="go" class="primary" hidden data-t="go">Download and install</button>
+	</div>
+	<p id="msg"></p>
+	<progress id="bar" hidden max="1" value="0"></progress>
+</div>
+</main>
+<script>
+const it = /^it\b/i.test(navigator.language || "");
+const IT = {
+	back: "← Torna al sito", intro: "Tutto il sito su questo computer: build custom, flash, backup ed editor del codeplug funzionano senza internet. Solo l'aggiornamento qui sotto va online, e solo quando lo chiedi tu.",
+	installed: "Installato", version: "Versione", commit: "Commit", compilers: "Compilatori", channel: "Canale di aggiornamento",
+	fork: "Il mio fork (main)", fork_help: "Il main del fork: upstream aggiornato ogni giorno, con le funzioni in più del fork.",
+	upstream: "Upstream (main ufficiale)", upstream_help: "Il main del progetto originale, senza le aggiunte del fork.",
+	update: "Aggiornamento", check: "Controlla aggiornamenti", go: "Scarica e installa",
+};
+const T = {
+	checking: [ "Checking…", "Controllo…" ], current: [ "Up to date.", "Sei già aggiornato." ],
+	avail: [ "Available: %v (%s to download).", "Disponibile: %v (%s da scaricare)." ],
+	tcs: [ " New compilers: %t.", " Compilatori nuovi: %t." ],
+	ready: [ "Installed %v. Close the app and open it again to use it.", "Installata la %v. Chiudi l'app e riaprila per usarla." ],
+	offline: [ "Can't reach the update (no internet?): %e", "Non riesco a raggiungere l'aggiornamento (niente internet?): %e" ],
+	notbundle: [ "The update is for the Windows app; a source tree updates with git.", "L'aggiornamento è per l'app Windows; un clone dei sorgenti si aggiorna con git." ],
+	none: [ "none (custom builds unavailable)", "nessuno (build custom non disponibili)" ],
+};
+const tr = (k, f = {}) => T[k][it ? 1 : 0].replace(/%(\w)/g, (_, x) => f[x] ?? "");
+if (it) { document.documentElement.lang = "it"; document.querySelectorAll("[data-t]").forEach((e) => { if (IT[e.dataset.t]) e.textContent = IT[e.dataset.t]; }); }
+const $ = (id) => document.getElementById(id);
+const mb = (n) => (n / 1048576).toFixed(n > 104857600 ? 0 : 1) + " MB";
+const msg = (text, cls = "") => { $("msg").textContent = text; $("msg").className = cls; };
+async function call(path, body) {
+	const r = await fetch("/_offline/api/" + path, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+	const j = await r.json().catch(() => ({}));
+	if (!r.ok) throw new Error(j.detail || "HTTP " + r.status);
+	return j;
+}
+let polling = null;
+function show(s) {
+	$("ver").textContent = s.version || "dev";
+	$("commit").textContent = s.commit ? s.commit.slice(0, 12) : "—";
+	const tc = Object.entries(s.toolchains || {}).map(([k, v]) => v).join(", ");
+	$("tc").textContent = tc || tr("none");
+	document.querySelectorAll("input[name=ch]").forEach((r) => { r.checked = r.value === s.channel; r.disabled = !s.bundle; });
+	$("check").disabled = !s.bundle;
+	if (!s.bundle) msg(tr("notbundle"));
+	job(s.job || {});
+}
+function job(j) {
+	const bar = $("bar");
+	if (j.state === "downloading" || j.state === "checking") {
+		bar.hidden = false; bar.max = j.total || 1; bar.value = j.progress || 0;
+		msg((j.text || "") + (j.total ? ` — ${mb(j.progress || 0)} / ${mb(j.total)}` : ""));
+		$("go").disabled = $("check").disabled = true;
+		if (!polling) polling = setInterval(() => call("status").then((s) => job(s.job || {})), 700);
+		return;
+	}
+	if (polling) { clearInterval(polling); polling = null; }
+	bar.hidden = true; $("check").disabled = false; $("go").disabled = false;
+	if (j.state === "ready") { msg(tr("ready", { v: j.text }), "ok"); $("go").hidden = true; }
+	else if (j.state === "current") msg(tr("current"), "ok");
+	else if (j.state === "error") msg(j.text, "bad");
+}
+document.querySelectorAll("input[name=ch]").forEach((r) => r.addEventListener("change", () => { $("go").hidden = true; msg(""); call("channel", { channel: r.value }).then(show).catch((e) => msg(e.message, "bad")); }));
+$("check").onclick = async () => {
+	$("go").hidden = true; msg(tr("checking"));
+	try {
+		const c = await call("check", {});
+		if (!c.core && !c.toolchains.length) return msg(tr("current"), "ok");
+		msg(tr("avail", { v: c.version + (c.commit ? " (" + c.commit.slice(0, 8) + ")" : ""), s: mb(c.size) }) + (c.toolchains.length ? tr("tcs", { t: c.toolchains.join(", ") }) : ""));
+		$("go").hidden = false;
+	} catch (e) { msg(tr("offline", { e: e.message }), "bad"); }
+};
+$("go").onclick = () => call("update", {}).then((s) => job(s.job || {})).catch((e) => msg(e.message, "bad"));
+call("status").then(show).catch((e) => msg(e.message, "bad"));
+setInterval(() => fetch("/_offline/api/ping", { cache: "no-store" }).catch(() => {}), 20000);
+</script>
+</body>
+</html>

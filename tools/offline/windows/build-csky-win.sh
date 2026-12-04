@@ -15,6 +15,8 @@
 set -euo pipefail
 LTC=$(cd "$1" && pwd)
 OUT=$(realpath -m "$2")
+mkdir -p "$(dirname "$OUT")"
+mkdir -p "$(dirname "$OUT")"
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
 REF="$ROOT/tools/build-csky-toolchain.sh"

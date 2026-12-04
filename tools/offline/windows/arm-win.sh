@@ -11,6 +11,8 @@
 # Checked against the SHA-256 Arm publishes beside the archive (.sha256asc).
 set -euo pipefail
 OUT=$(realpath -m "$1")
+mkdir -p "$(dirname "$OUT")"
+mkdir -p "$(dirname "$OUT")"
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 VER=$("$ROOT/tools/platform_toolchain.sh" stm32f4 version)
 ARCH=arm-gnu-toolchain-$VER-mingw-w64-i686-arm-none-eabi

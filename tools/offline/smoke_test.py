@@ -57,7 +57,13 @@ def main():
 		if b.get("status") != "done":
 			print("%s: FAILED after %d s: %s" % (board, dt, b.get("error") or b))
 			try:
-				print(call("%s/v1/builds/%s/log" % (a.url, b["id"])).decode("utf-8", "replace")[-6000:])
+				text = call("%s/v1/builds/%s/log" % (a.url, b["id"])).decode("utf-8", "replace")
+				lines = text.splitlines()
+				# the first problems, then how it ended (compiler command lines are long: the tail alone hides the cause)
+				hits = [i for i, ln in enumerate(lines) if re.search(r"Traceback|[Ee]rror|No such file|not found|\*\*\*", ln)]
+				for i in hits[:12]:
+					print("  log %d: %s" % (i + 1, lines[i][:400]))
+				print("  ...", "\n  ".join(ln[:300] for ln in lines[-15:]))
 			except OSError:
 				pass
 			bad += 1

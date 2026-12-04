@@ -248,6 +248,18 @@ jobs:
           curl -fs -o /dev/null http://127.0.0.1:8417/flash/
           "$PY" "$CORE/app/smoke_test.py" --url http://127.0.0.1:8417 --core "$CORE" dm32 md380 || { cat server.log; exit 1; }
           cat server.log
+      - name: RadioFoundry.exe starts the app's server
+        run: |
+          set -eu
+          B=dist/RadioFoundry
+          rm -f $B/data/port
+          (cd $B && ./RadioFoundry.exe) &
+          for i in $(seq 60); do [ -s $B/data/port ] && break; sleep 1; done
+          P=$(cat $B/data/port)
+          curl -fs http://127.0.0.1:$P/_offline/api/status; echo
+          curl -fs -X POST http://127.0.0.1:$P/_offline/api/quit -H 'Content-Type: application/json' -d '{}'; echo
+          taskkill //F //IM msedge.exe > /dev/null 2>&1 || true
+          cat $B/data/server.log
       - name: What the C-SKY build left (on a failure)
         if: failure()
         run: |
@@ -283,6 +295,29 @@ jobs:
           print(json.dumps(out, indent=1))
           PY
           ls -l pub
+      - name: The update button, against the published pre-release (as if this were an older version)
+        run: |
+          set -eu
+          B=dist/RadioFoundry
+          if ! curl -fsL -o /dev/null "https://github.com/${{ github.repository }}/releases/download/offline-${{ matrix.channel }}/latest.json"; then
+            echo "nothing published yet for this channel"; exit 0
+          fi
+          CORE=$(ls -d $B/core/*/)
+          python -c "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['commit']='0'*40; json.dump(d, open(p,'w'))" "$CORE/core.json"
+          rm -rf "$B/toolchains/arm-none-eabi-"*	# and a compiler to fetch
+          $B/runtime/python/python.exe "$CORE/app/rfoundry_offline.py" --root "$(cygpath -w "$PWD/$B")" --port 8419 > upd.log 2>&1 &
+          for i in $(seq 60); do curl -fs http://127.0.0.1:8419/_offline/api/status > /dev/null && break; sleep 1; done
+          curl -fs -X POST http://127.0.0.1:8419/_offline/api/check -H 'Content-Type: application/json' -d '{}'; echo
+          curl -fs -X POST http://127.0.0.1:8419/_offline/api/update -H 'Content-Type: application/json' -d '{}' > /dev/null
+          for i in $(seq 600); do
+            st=$(curl -fs http://127.0.0.1:8419/_offline/api/status | python -c 'import json,sys; j=json.load(sys.stdin)["job"]; print(j["state"], j.get("text",""))')
+            case $st in ready*|current*|error*) break ;; esac
+            sleep 2
+          done
+          echo "update: $st"; cat $B/data/state.json; ls $B/core $B/toolchains
+          curl -fs -X POST http://127.0.0.1:8419/_offline/api/quit -H 'Content-Type: application/json' -d '{}' > /dev/null || true
+          case $st in ready*) ;; *) cat upd.log; exit 1 ;; esac
+          ls $B/toolchains | grep -q arm-none-eabi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4.6.2
         with:
           name: offline-${{ matrix.channel }}

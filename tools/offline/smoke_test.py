@@ -72,6 +72,9 @@ def main():
 		img = call("%s/v1/%s" % (a.url, b["image"]))
 		ok = hashlib.sha256(img).hexdigest() == man["image"]["sha256"] and man["board"] == board
 		same = hashlib.sha256(img).hexdigest() == ref["image"]["sha256"]
+		if b"-dirty" in img:
+			print("%s: the image says -dirty: git saw the source tree as changed" % board)
+			ok = False
 		print("%s: built in %d s, %d bytes, manifest %s, %s the CI's image" % (board, dt, len(img), "ok" if ok else "WRONG",
 										 "same as" if same else "differs from"))
 		bad += not ok

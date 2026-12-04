@@ -54,9 +54,10 @@ echo "== MSYS2 (make and the Makefile's shell tools)"
 M() { "$MSYS/usr/bin/bash.exe" -lc "$*"; }
 M "pacman -S --noconfirm --needed make diffutils pacman-contrib" > /dev/null
 WANT="bash coreutils sed grep gawk make diffutils findutils which gzip tar"
-PKGS=$(for p in $WANT; do M "pactree -lu $p"; done | tr -d '\r' | sort -u)
+# pactree also prints what a package provides (sh) and version bounds (gmp>=5.0): only installed package names stay
+PKGS=$(for p in $WANT; do M "pactree -lu $p"; done | tr -d '\r' | sed 's/[<>=].*//' | sort -u)
 echo "packages:" $PKGS
-M "pacman -Qlq $(echo $PKGS)" | tr -d '\r' | grep -v '/$' \
+M "for p in $(echo $PKGS); do pacman -Qlq \$p 2>/dev/null; done" | tr -d '\r' | grep -v '/$' \
 	| grep -vE '^/usr/share/(man|info|doc|locale|licenses|bash-completion|zsh)/' | while read -r f; do
 	mkdir -p "$B/runtime/msys64$(dirname "$f")"
 	cp -p "$MSYS$f" "$B/runtime/msys64$f" 2>/dev/null || true

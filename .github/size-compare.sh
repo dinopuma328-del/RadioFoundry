@@ -7,7 +7,8 @@
 set -eu
 TC=$1
 J=${JOBS:-4}
-rm -rf up && mkdir up && git archive HEAD^1 | tar -x -C up && rm -rf up/third_party && ln -s ../third_party up/third_party
+[ -f up/Makefile ] || { echo "no base tree in up/"; exit 1; }
+rm -rf up/third_party && ln -s ../third_party up/third_party
 echo "SIZE| board | build | image bytes | text | data | bss | RAM (data+bss) | warnings |"
 for f in boards/*/board.mk; do
 	b=${f#boards/}; b=${b%/board.mk}
@@ -15,6 +16,7 @@ for f in boards/*/board.mk; do
 	grep -q "^id = \"$TC\"" "platform/$p/platform.toml" || continue
 	cc=$(sed -n 's/^cc = "\(.*\)"/\1/p' "platform/$p/platform.toml")
 	size=${cc%gcc}size
+	command -v "$size" > /dev/null || size=$(ls /home/runner/opt/*/bin/"$size" 2> /dev/null | head -1)
 	for k in up on off; do
 		case $k in
 		up) dir=up/build/sz/$b; (cd up && make -s -j"$J" BOARD="$b" BUILD=build/sz/$b) > "sz-$k-$b.log" 2>&1 || { echo "SIZE| $b | $k | FAILED"; tail -5 "sz-$k-$b.log"; continue; } ;;

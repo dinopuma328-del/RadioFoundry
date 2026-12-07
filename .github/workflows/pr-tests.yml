@@ -146,6 +146,7 @@ jobs:
         run: |
           set -u
           rc=0
+          git fetch -q --depth=1 origin "$GITHUB_BASE_REF" && rm -rf up && mkdir up && git archive FETCH_HEAD | tar -x -C up
           $RUN sh .github/size-compare.sh "$TOOLCHAIN" || rc=$?
           if [ "$rc" = 3 ]; then
             echo "::notice::$TOOLCHAIN builds skipped: the image ${RFOUNDRY_CSKY_IMAGE:-} isn't available on this runner (docs/dev/ci.md)"

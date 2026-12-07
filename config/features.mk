@@ -229,7 +229,7 @@ CONFIG_VOLUME_BAR ?= y
 CONFIG_CONTACT_EDIT ?= $(if $(and $(filter y,$(CONFIG_CHANNEL_EDIT)),$(filter y,$(CONFIG_DMR))),y,n)
 # one key operation: a digit held on Home calls its slot's target or sends it a quick text; the slots and the quick
 # texts are set in the Codeplug Editor (docs/spec/codeplug-settings.md): with DMR
-CONFIG_ONE_KEY ?= $(CONFIG_DMR)
+CONFIG_ONE_KEY ?= n
 # beeps and alert tones as PCM through the speaker (needs the board's PCM audio, which some radios have only with DMR)
 CONFIG_BEEP ?= y
 # signaling tones: Settings > Signaling tones, a chain of up to ten tones for the start of a transmission, its end and a

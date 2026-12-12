@@ -24,7 +24,7 @@ curl -fsSL --retry 5 --retry-delay 20 -o "$ARCH.zip" "$URL"
 curl -fsSL --retry 5 --retry-delay 20 -o "$ARCH.zip.sha256asc" "$URL.sha256asc"
 want=$(awk '{print $1; exit}' "$ARCH.zip.sha256asc")
 echo "$want  $ARCH.zip" | sha256sum -c -
-unzip -q "$ARCH.zip"
+if command -v unzip >/dev/null; then unzip -q "$ARCH.zip"; else python -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall()' "$ARCH.zip"; fi
 rm "$ARCH.zip"
 src=$(find . -maxdepth 3 -type f -path "*/bin/arm-none-eabi-gcc.exe" -printf '%h\n' | head -1)
 [ -n "$src" ] || { echo "arm-win: no bin/arm-none-eabi-gcc.exe in $ARCH.zip" >&2; exit 1; }

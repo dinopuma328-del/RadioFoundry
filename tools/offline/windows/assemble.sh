@@ -24,16 +24,21 @@ MINGIT_SHA=50b04b55425b5c465d076cdb184f63a0cd0f86f6ec8bb4d5860114a713d2c29a
 ZADIG_URL=https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe
 ZADIG_SHA=4ecaa95df3da3621486a043aef8b3050b8bafe7c901402871e816229ef82039b
 MSYS=${MSYS_ROOT:-/c/msys64}
+# the windows runner image no longer ships unzip: use it when there, Python's zipfile otherwise
+unz() {	# unz ZIP DIR
+	if command -v unzip >/dev/null; then unzip -q "$1" -d "$2"
+	else python -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$(cygpath -w "$1")" "$(cygpath -w "$2")"; fi
+}
 B=$OUT/RadioFoundry
 rm -rf "$B" && mkdir -p "$B"/{app,core,toolchains,runtime,tools,data}
 
 echo "== core"
-ID=$(unzip -p "$CORE" core.json | python -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-unzip -q "$CORE" -d "$B/core/$ID"
+ID=$(python -c 'import json, sys, zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read("core.json"))["id"])' "$(cygpath -w "$CORE")")
+unz "$CORE" "$B/core/$ID"
 
 echo "== compilers"
-unzip -q "$CSKY" -d "$B/toolchains"
-unzip -q "$ARM" -d "$B/toolchains"
+unz "$CSKY" "$B/toolchains"
+unz "$ARM" "$B/toolchains"
 ls "$B/toolchains"
 
 echo "== Python (${pythonLocation:?actions/setup-python first})"
@@ -50,7 +55,7 @@ cp "$HERE/sitecustomize.py" "$P/Lib/site-packages/sitecustomize.py"
 echo "== MinGit"
 curl -fsSL --retry 3 -o mingit.zip "$MINGIT_URL"
 echo "$MINGIT_SHA  mingit.zip" | sha256sum -c -
-unzip -q mingit.zip -d "$B/runtime/git" && rm mingit.zip
+unz mingit.zip "$B/runtime/git" && rm mingit.zip
 
 echo "== MSYS2 (make and the Makefile's shell tools)"
 M() { "$MSYS/usr/bin/bash.exe" -lc "$*"; }

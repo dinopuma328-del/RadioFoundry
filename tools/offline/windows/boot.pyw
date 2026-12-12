@@ -19,7 +19,7 @@ STATE = os.path.join(DATA, "state.json")
 PORT_FILE = os.path.join(DATA, "port")
 LOG = os.path.join(DATA, "server.log")
 NO_WINDOW = 0x08000000		# CREATE_NO_WINDOW
-DETACHED = 0x00000008		# DETACHED_PROCESS
+DETACHED = 0x00000008		# DETACHED_PROCESS (not for the server: with it CREATE_NO_WINDOW is ignored and every make/git child opens its own console)
 
 
 def message(text):
@@ -75,7 +75,7 @@ def start_server(core):
 	os.makedirs(DATA, exist_ok=True)
 	log = open(LOG, "a", encoding="utf-8")
 	subprocess.Popen([py, script, "--root", ROOT, "--exit-when-idle", "--port-file", PORT_FILE], cwd=ROOT, stdout=log,
-			 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW | DETACHED, close_fds=True)
+			 stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, close_fds=True)
 	for _ in range(150):
 		time.sleep(0.2)
 		port, _c = running()

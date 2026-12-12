@@ -55,7 +55,7 @@ unzip -q mingit.zip -d "$B/runtime/git" && rm mingit.zip
 echo "== MSYS2 (make and the Makefile's shell tools)"
 M() { "$MSYS/usr/bin/bash.exe" -lc "$*"; }
 M "pacman -S --noconfirm --needed make diffutils pacman-contrib" > /dev/null
-WANT="bash coreutils sed grep gawk make diffutils findutils which gzip tar"
+WANT="msys2-runtime bash coreutils sed grep gawk make diffutils findutils which gzip tar"
 # pactree also prints what a package provides (sh) and version bounds (gmp>=5.0): only installed package names stay
 PKGS=$(for p in $WANT; do M "pactree -lu $p"; done | tr -d '\r' | sed 's/[<>=].*//' | sort -u)
 echo "packages:" $PKGS
@@ -66,6 +66,10 @@ M "for p in $(echo $PKGS); do pacman -Qlq \$p 2>/dev/null; done" | tr -d '\r' | 
 done
 mkdir -p "$B/runtime/msys64/tmp" "$B/runtime/msys64/etc"
 cp -p "$MSYS/etc/fstab" "$B/runtime/msys64/etc/" 2>/dev/null || true
+# MSYS2 packages don't declare msys2-runtime, and on the runner Git's own msys-2.0.dll on PATH hid its absence
+for d in msys-2.0.dll; do
+	[ -f "$B/runtime/msys64/usr/bin/$d" ] || { echo "missing runtime/msys64/usr/bin/$d" >&2; exit 1; }
+done
 du -sh "$B/runtime/msys64"
 
 echo "== Zadig"

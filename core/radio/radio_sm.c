@@ -204,8 +204,16 @@ void radio_settings_default(radio_settings_t *s)
 	s->rx_save = 0;		// off until the board's receiver sleep is verified on the bench
 	s->rx_save_idle_s = 10;
 	s->battery_off_s = 0;
-	s->backlight_dim_s = 30;
-	s->backlight_off_s = board.backlight_dims_only ? 0 : 120;
+	// A radio on vehicle power leaves its screen on (the menu's "Never"): it is read at a glance while driving, and
+	// there is no battery to save. A handheld dims after 30 s and goes dark after 2 minutes.
+	// This is keyed on the radio having no battery, so it holds for every mobile, the ones added later included:
+	// don't make it a per-board opt-in (`CAP_NO_BATTERY` already says which radios these are). It is only the
+	// default, and it is overridden two ways: the user picks any dim and off pair in Settings > Display > Backlight
+	// Dim/Off, and once a value is stored (settings_t.rs_stored) that is what the radio starts with instead. A board
+	// that needs to differ should say why here rather than add a flag of its own
+	bool fixed_supply = !board_has_battery();
+	s->backlight_dim_s = fixed_supply ? 0 : 30;
+	s->backlight_off_s = fixed_supply ? 0 : 120;
 	s->reply_s = RADIO_REPLY_CODEPLUG;
 	s->roam_rssi_dbm = -105;	// ROAM_RSSI_DEFAULT
 	s->roam_hyst_db = 6;		// ROAM_HYST_DEFAULT
@@ -5257,6 +5265,15 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
 {
 	scan_t *sc = &sm->scan;
 	sm->scan_twin_fm = sm->scan_fm_heard = SCAN_NO_POS;	// a mixed frequency's check ends with its stop (scan_mixed)
+#if CONFIG_DMR
+	// A zone or VFO scan leaving a stop leaves the call heard there: its reply window ends, as it does with a
+	// channel change. The stack only ends it on a new frequency, color code, timeslot or talk target, so a later stop
+	// on the same repeater would hear the left call's talkgroup and hold for the whole resume delay (#1515). Dual
+	// watch keeps it: the reply window holds its selected channel
+	if (sc->kind != SCAN_DUAL) {
+		dmr_call_reply_cancel();
+	}
+#endif
 	if (sc->kind == SCAN_DUAL) {
 		if (!dual_tune(sm, (uint8_t)!sm->dual_at, now_ms)) {
 			scan_stop(sm, false, now_ms);
@@ -10561,6 +10578,13 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 			sm->sql_rssi = held_rssi(&st, sq, open_below);
 			changed(sm);
 		} else {
+#if CONFIG_BATTERY_SAVE
+			// A carrier the RX tone holds back: the receiver stays awake while it lasts. The chip's tone detector
+			// takes longer than a battery-save listen window to report (#1237)
+			if (sq != 0 && st.noise < open_below && !sm->view.tone_ok) {
+				sm->activity_ms = now_ms;	// not activity(): no speaker warm-up for a call the tone holds back
+			}
+#endif
 			track_floor(sm, &st, now_ms);
 		}
 	} else if (holds) {
